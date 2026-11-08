@@ -1195,6 +1195,8 @@ function DrawPerformanceChart(Canvas Canvas)
 {
     local float ChartX, ChartY, ChartW, ChartH, TextY, GridY;
     local float StepX, MaxScoreScale, ResScale;
+    local float TitleW, TitleH, WarmW, WarmH;
+    local float PulseElement;
     local int i, j;
     local float PointX1, PointY1, PointX2, PointY2;
     local color AxisColor;
@@ -1215,15 +1217,25 @@ function DrawPerformanceChart(Canvas Canvas)
     
     Canvas.Font = Font469_16b;
     Canvas.DrawColor = SetColor(255, 255, 255);
-    Canvas.SetPos(ChartX + (ChartW / 2) - (25 * ResScale), ChartY + (5 * ResScale));
-    Canvas.DrawText("TOTAL", false);
+    Canvas.TextSize("BATTLE FOR #1", TitleW, TitleH);
+    Canvas.SetPos(ChartX + (ChartW / 2) - (TitleW / 2), ChartY + (5 * ResScale));
+    Canvas.DrawText("BATTLE FOR #1", false);
+  
 
-    
+
+    // --- 2. Textul Warmup (Mutat dedesubt și centrat) ---
     if (IsInWarmup())
     {
         Canvas.Font = Font469_12b;
-        Canvas.DrawColor = SetColor(255, 50, 50);
-        Canvas.SetPos(ChartX + (20 * ResScale), ChartY + (5 * ResScale));
+        PulseElement = 115.0 + 115.0 * Sin(Level.TimeSeconds * 6.0);
+        Canvas.DrawColor = SetColor(255,Byte(PulseElement),0);
+        //Canvas.DrawColor = SetColor(255, 50, 50);
+        
+        // Calculăm lățimea exactă a textului de warmup
+        Canvas.TextSize("[ WARMUP MODE ]", WarmW, WarmH);
+        
+        // Setați poziția X centrată, iar poziția Y coborâtă sub titlu
+        Canvas.SetPos(ChartX + (ChartW / 2) - (WarmW / 2), ChartY + (23 * ResScale));
         Canvas.DrawText("[ WARMUP MODE ]", false);
     }
 
@@ -1252,16 +1264,19 @@ function DrawPerformanceChart(Canvas Canvas)
     Canvas.Font = Font469_12;
     Canvas.DrawColor = SetColor(150, 150, 150);
 
-    for (i = 0; i <= 3; i++) {
+    for (i = 0; i <= 3; i++) 
+    {
         GridY = (ChartY + ChartH - (25 * ResScale)) - (i * (ChartH - (50 * ResScale)) / 3);
-        Canvas.SetPos(ChartX + (10 * ResScale), GridY - (5 * ResScale));
-        Canvas.DrawText(string(i * 5), false);
+        //Canvas.SetPos(ChartX + (10 * ResScale), GridY - (5 * ResScale));
+        //Canvas.DrawText(string(i * 5), false);
         Canvas.SetPos(ChartX + ChartW - (20 * ResScale), GridY - (5 * ResScale));
         Canvas.DrawText(string(i * 100), false);
     }
     // original axes for 0, 5, 10, 15 seconds with fixed step
     TextY = ChartY + ChartH - (22 * ResScale);
     StepX = (ChartW - (60 * ResScale)) / 180.0; 
+    
+    
 
     Canvas.SetPos(ChartX + (33 * ResScale), TextY); Canvas.DrawText("0", false);
     Canvas.SetPos(ChartX + (35 * ResScale) + (30 * StepX) - (10 * ResScale), TextY); Canvas.DrawText("2.5", false);
@@ -1291,7 +1306,8 @@ function DrawPerformanceChart(Canvas Canvas)
     
     Canvas.DrawColor = SetColor(255, 50, 50);
 
-    for (i = 0; i < HistoryCount - 1; i++)
+    //for (i = 0; i < HistoryCount - 1; i++)
+    for (i = 0; i < HistoryCount - 1 && i < 180; i++)
     {
         PointX1 = ChartX + (35 * ResScale) + (i * StepX);
         PointY1 = (ChartY + ChartH - (25 * ResScale)) - ((Float(RedScoreHistory[i]) / MaxScoreScale) * (ChartH - (50 * ResScale)));
@@ -1304,7 +1320,8 @@ function DrawPerformanceChart(Canvas Canvas)
    
     Canvas.DrawColor = SetColor(0, 200, 255);
 
-    for (i = 0; i < HistoryCount - 1; i++)
+    //for (i = 0; i < HistoryCount - 1; i++)
+    for (i = 0; i < HistoryCount - 1 && i < 180; i++)
     {
         PointX1 = ChartX + (35 * ResScale) + (i * StepX);
         PointY1 = (ChartY + ChartH - (25 * ResScale)) - ((Float(BlueScoreHistory[i]) / MaxScoreScale) * (ChartH - (50 * ResScale)));

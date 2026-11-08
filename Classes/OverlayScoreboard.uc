@@ -250,7 +250,7 @@ function PlayerStats GetPlayerData(ReplicationInfo RI, PlayerReplicationInfo PRI
   
  
   
-  if (SDomPRI != None)
+  /*if (SDomPRI != None)
   {
    
     TempStats.Frags = SDomPRI.Kills - TempStats.Suicides;
@@ -260,6 +260,16 @@ function PlayerStats GetPlayerData(ReplicationInfo RI, PlayerReplicationInfo PRI
     
     TempStats.TotalPoints = DomScore;
 
+    TempStats.Score = DomScore;*/
+
+    if (SDomPRI != None)
+{
+    TempStats.Suicides = int(SDomPRI.Kills - PRI.Score);
+    if (TempStats.Suicides < 0)
+        TempStats.Suicides = 0;
+
+    TempStats.Frags = SDomPRI.Kills - TempStats.Suicides;
+    TempStats.TotalPoints = DomScore;
     TempStats.Score = DomScore;
       
     
