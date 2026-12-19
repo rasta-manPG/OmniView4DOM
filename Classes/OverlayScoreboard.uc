@@ -28,6 +28,12 @@ struct PlayerStats
 
 var PlayerStats RedPlayer[4];
 var PlayerStats BluePlayer[4];
+var PlayerReplicationInfo SuicideDebugPRI[64];
+var int SuicideDebugCount[64];
+var int bSuicideDebugLogged[64];
+var PlayerReplicationInfo MessageSuicidePRI[64];
+var int MessageSuicideCount[64];
+var int MessageSuicideBase[64];
 var OverlayHUD OH;
 var Canvas CanvasX;
 var FontInfo MyFonts;
@@ -250,32 +256,17 @@ function PlayerStats GetPlayerData(ReplicationInfo RI, PlayerReplicationInfo PRI
   
  
   
-  /*if (SDomPRI != None)
+  if (SDomPRI != None)
   {
-   
-    TempStats.Frags = SDomPRI.Kills - TempStats.Suicides;
-    TempStats.Suicides = int(SDomPRI.Kills - PRI.Score);
-
-    if (TempStats.Suicides < 0) TempStats.Suicides = 0;
-    
-    TempStats.TotalPoints = DomScore;
-
-    TempStats.Score = DomScore;*/
-
-    if (SDomPRI != None)
-{
-    TempStats.Suicides = int(SDomPRI.Kills - PRI.Score);
-    if (TempStats.Suicides < 0)
-        TempStats.Suicides = 0;
-
-    TempStats.Frags = SDomPRI.Kills - TempStats.Suicides;
+    TempStats.Suicides = GetSuicideCount(PRI, SDomPRI.Suicides);
+    LogSuicideCount(PRI, TempStats.Suicides);
+    TempStats.Frags = SDomPRI.Kills;
     TempStats.TotalPoints = DomScore;
     TempStats.Score = DomScore;
-      
-    
+
     for (i = 0; i < 6; i++)
     {
-    TempStats.PointScores[i] = int(SDomPRI.PointScores[i]);
+      TempStats.PointScores[i] = int(SDomPRI.PointScores[i]);
     }
   }
   else
@@ -298,6 +289,116 @@ function PlayerStats GetPlayerData(ReplicationInfo RI, PlayerReplicationInfo PRI
   TempStats.PlayerOwner = Pawn(PRI.Owner);  
 
   return TempStats;
+}
+
+function int GetSuicideCount(PlayerReplicationInfo PRI, int ReplicatedCount)
+{
+  local int i, MessageCount;
+
+  if (PRI == None)
+    return ReplicatedCount;
+
+  for (i = 0; i < 64; i++)
+  {
+    if (MessageSuicidePRI[i] == PRI)
+    {
+      MessageCount = MessageSuicideBase[i] + MessageSuicideCount[i];
+      if (MessageCount > ReplicatedCount)
+        return MessageCount;
+      return ReplicatedCount;
+    }
+  }
+
+  return ReplicatedCount;
+}
+
+function RecordSuicideMessage(PlayerReplicationInfo PRI)
+{
+  local int i, EmptySlot;
+  local ReplicationInfo RI;
+  local SmarterDOMPRI SDomPRI;
+
+  if (PRI == None)
+  {
+    Log("OV4DOM DEBUG SELF_MESSAGE missing PRI");
+    return;
+  }
+
+  EmptySlot = -1;
+  foreach Level.AllActors(class'ReplicationInfo', RI)
+  {
+    if (InStr(string(RI.Class), "SmarterDOMPRI") != -1 && RI.Owner == PRI)
+    {
+      SDomPRI = SmarterDOMPRI(RI);
+      break;
+    }
+  }
+
+  for (i = 0; i < 64; i++)
+  {
+    if (MessageSuicidePRI[i] == PRI)
+    {
+      MessageSuicideCount[i]++;
+      Log("OV4DOM DEBUG SELF_MESSAGE player="$PRI.PlayerName$" PlayerID="$PRI.PlayerID$" messageCount="$MessageSuicideCount[i]);
+      return;
+    }
+
+    if (EmptySlot == -1 && (MessageSuicidePRI[i] == None || MessageSuicidePRI[i].bDeleteMe))
+      EmptySlot = i;
+  }
+
+  if (EmptySlot == -1)
+  {
+    Log("OV4DOM DEBUG SELF_MESSAGE tracking limit reached player="$PRI.PlayerName$" PlayerID="$PRI.PlayerID);
+    return;
+  }
+
+  MessageSuicidePRI[EmptySlot] = PRI;
+  MessageSuicideBase[EmptySlot] = 0;
+  if (SDomPRI != None)
+    MessageSuicideBase[EmptySlot] = SDomPRI.Suicides;
+  MessageSuicideCount[EmptySlot] = 1;
+  Log("OV4DOM DEBUG SELF_MESSAGE player="$PRI.PlayerName$" PlayerID="$PRI.PlayerID$" baseCount="$MessageSuicideBase[EmptySlot]);
+}
+
+function LogSuicideCount(PlayerReplicationInfo PRI, int Count)
+{
+  local int i, EmptySlot;
+
+  if (PRI == None)
+  {
+    Log("OV4DOM DEBUG SCOREBOARD_SUICIDES missing PRI");
+    return;
+  }
+
+  EmptySlot = -1;
+  for (i = 0; i < 64; i++)
+  {
+    if (SuicideDebugPRI[i] == PRI)
+    {
+      if (bSuicideDebugLogged[i] == 0 || SuicideDebugCount[i] != Count)
+      {
+        Log("OV4DOM DEBUG SCOREBOARD_SUICIDES player="$PRI.PlayerName$" PlayerID="$PRI.PlayerID$" count="$Count);
+        SuicideDebugCount[i] = Count;
+        bSuicideDebugLogged[i] = 1;
+      }
+      return;
+    }
+
+    if (EmptySlot == -1 && (SuicideDebugPRI[i] == None || SuicideDebugPRI[i].bDeleteMe))
+      EmptySlot = i;
+  }
+
+  if (EmptySlot != -1)
+  {
+    SuicideDebugPRI[EmptySlot] = PRI;
+    SuicideDebugCount[EmptySlot] = Count;
+    bSuicideDebugLogged[EmptySlot] = 1;
+    Log("OV4DOM DEBUG SCOREBOARD_SUICIDES player="$PRI.PlayerName$" PlayerID="$PRI.PlayerID$" count="$Count);
+    return;
+  }
+
+  Log("OV4DOM DEBUG SCOREBOARD_SUICIDES tracking limit reached");
 }
 
 

@@ -41,14 +41,17 @@ var bool bHideID;
 
 var float LastLogTime;       
 
-var config int RedScoreHistory[200];
-var config int BlueScoreHistory[200];
+var config int RedScoreHistory[240];
+var config int BlueScoreHistory[240];
+var config int ScoreHistoryTime[240];
 var config int HistoryCount;
 var config string CurrentMapName; 
 
 const KILLFEED_LINES = 8;
 const KILLFEED_EXTRA_LIFETIME = 4;
 const IDENTIFY_FADE_SECONDS = 2;
+const PERFORMANCE_CHART_DURATION = 900;
+const PERFORMANCE_CHART_SAMPLES = 240;
 
 struct TPowerupTime
 {
@@ -87,7 +90,6 @@ function Destroyed()
 }
 
 simulated function PostNetBeginPlay()
-
 {
   showovo();
 }
@@ -101,10 +103,11 @@ simulated function PostBeginPlay()
     if (Level.TimeSeconds < 5.0)
     {
         HistoryCount = 0;
-        for (i = 0; i < 200; i++)
+        for (i = 0; i < 240; i++)
         {
             RedScoreHistory[i] = 0;
             BlueScoreHistory[i] = 0;
+            ScoreHistoryTime[i] = 0;
         }
         SaveConfig();
     }
@@ -371,21 +374,41 @@ simulated function FindDomMutator()
 
 function UpdateScoreHistory(TournamentGameReplicationInfo TGRI)
 {
-    local int i;
+    local int i, SampleTime;
     local string MapName;
+    local bool bNeedsFinalSample;
 
     if (TGRI == None || TGRI.Teams[0] == None || TGRI.Teams[1] == None)
         return;
+
+    if (HistoryCount > PERFORMANCE_CHART_SAMPLES)
+        HistoryCount = PERFORMANCE_CHART_SAMPLES;
+
+    // Older saved histories have no time positions and cannot be plotted accurately.
+    if (HistoryCount > 1 && ScoreHistoryTime[HistoryCount - 1] <= 0)
+    {
+        HistoryCount = 0;
+        for (i = 0; i < 240; i++)
+        {
+            RedScoreHistory[i] = 0;
+            BlueScoreHistory[i] = 0;
+            ScoreHistoryTime[i] = 0;
+        }
+        LastLogTime = Level.TimeSeconds;
+        SaveConfig();
+        return;
+    }
 
     // --- Detection map change/restart ---
     MapName = Level.Title; 
     if (CurrentMapName != MapName)
     {
         HistoryCount = 0;
-        for (i = 0; i < 200; i++)
+        for (i = 0; i < 240; i++)
         {
             RedScoreHistory[i] = 0;
             BlueScoreHistory[i] = 0;
+            ScoreHistoryTime[i] = 0;
         }
         LastLogTime = Level.TimeSeconds;
         CurrentMapName = MapName;
@@ -401,11 +424,25 @@ function UpdateScoreHistory(TournamentGameReplicationInfo TGRI)
         return;
     }
 
-   
-    if (Level.TimeSeconds - LastLogTime >= 5.0 && HistoryCount < 200)
+    if (TGRI.RemainingTime == 0 && HistoryCount > 0
+        && ScoreHistoryTime[HistoryCount - 1] >= PERFORMANCE_CHART_DURATION)
+        return;
+
+    bNeedsFinalSample = TGRI.RemainingTime <= 0;
+    if (HistoryCount > 0 && ScoreHistoryTime[HistoryCount - 1] >= PERFORMANCE_CHART_DURATION)
+        bNeedsFinalSample = False;
+
+    if ((Level.TimeSeconds - LastLogTime >= 5.0 || bNeedsFinalSample)
+        && HistoryCount < PERFORMANCE_CHART_SAMPLES)
     {
         RedScoreHistory[HistoryCount] = int(TGRI.Teams[0].Score);
         BlueScoreHistory[HistoryCount] = int(TGRI.Teams[1].Score);
+        SampleTime = PERFORMANCE_CHART_DURATION - TGRI.RemainingTime;
+        if (SampleTime < 0)
+            SampleTime = 0;
+        else if (SampleTime > PERFORMANCE_CHART_DURATION)
+            SampleTime = PERFORMANCE_CHART_DURATION;
+        ScoreHistoryTime[HistoryCount] = SampleTime;
         
         HistoryCount++;
         LastLogTime = Level.TimeSeconds;
@@ -1194,10 +1231,11 @@ simulated function string GetSmartScore(string ConfigMapName, int SavedRed, int 
 function DrawPerformanceChart(Canvas Canvas)
 {
     local float ChartX, ChartY, ChartW, ChartH, TextY, GridY;
-    local float StepX, MaxScoreScale, ResScale;
+    local float MaxScoreScale, ResScale;
     local float TitleW, TitleH, WarmW, WarmH;
     local float PulseElement;
-    local int i, j;
+    local int i, j, MaxScore, ScoreLabelStep;
+    local string TimeLabel;
     local float PointX1, PointY1, PointX2, PointY2;
     local color AxisColor;
 
@@ -1240,6 +1278,20 @@ function DrawPerformanceChart(Canvas Canvas)
     }
 
 
+    MaxScore = 300;
+    for (i = 0; i < HistoryCount && i < PERFORMANCE_CHART_SAMPLES; i++)
+    {
+        if (RedScoreHistory[i] > MaxScore)
+            MaxScore = RedScoreHistory[i];
+        if (BlueScoreHistory[i] > MaxScore)
+            MaxScore = BlueScoreHistory[i];
+    }
+
+    MaxScoreScale = 300.0;
+    while (MaxScoreScale < MaxScore)
+        MaxScoreScale += 300.0;
+    ScoreLabelStep = int(MaxScoreScale / 3.0);
+
     // --- Draw Axes ---
     
     AxisColor = SetColor(120, 120, 120, 255);
@@ -1270,21 +1322,17 @@ function DrawPerformanceChart(Canvas Canvas)
         //Canvas.SetPos(ChartX + (10 * ResScale), GridY - (5 * ResScale));
         //Canvas.DrawText(string(i * 5), false);
         Canvas.SetPos(ChartX + ChartW - (20 * ResScale), GridY - (5 * ResScale));
-        Canvas.DrawText(string(i * 100), false);
+        Canvas.DrawText(string(i * ScoreLabelStep), false);
     }
-    // original axes for 0, 5, 10, 15 seconds with fixed step
     TextY = ChartY + ChartH - (22 * ResScale);
-    StepX = (ChartW - (60 * ResScale)) / 180.0; 
-    
-    
-
-    Canvas.SetPos(ChartX + (33 * ResScale), TextY); Canvas.DrawText("0", false);
-    Canvas.SetPos(ChartX + (35 * ResScale) + (30 * StepX) - (10 * ResScale), TextY); Canvas.DrawText("2.5", false);
-    Canvas.SetPos(ChartX + (35 * ResScale) + (60 * StepX) - (5 * ResScale), TextY); Canvas.DrawText("5", false);
-    Canvas.SetPos(ChartX + (35 * ResScale) + (90 * StepX) - (10 * ResScale), TextY); Canvas.DrawText("7.5", false);
-    Canvas.SetPos(ChartX + (35 * ResScale) + (120 * StepX) - (8 * ResScale), TextY); Canvas.DrawText("10", false);
-    Canvas.SetPos(ChartX + (35 * ResScale) + (150 * StepX) - (12 * ResScale), TextY); Canvas.DrawText("12.5", false);
-    Canvas.SetPos(ChartX + (35 * ResScale) + (180 * StepX) - (10 * ResScale), TextY); Canvas.DrawText("15", false);
+    for (i = 0; i <= 6; i++)
+    {
+        Canvas.SetPos(ChartX + (35 * ResScale) + (i * (ChartW - (60 * ResScale)) / 6), TextY);
+        TimeLabel = string((i * PERFORMANCE_CHART_DURATION) / 360);
+        if (i % 2 != 0)
+            TimeLabel = TimeLabel $ ".5";
+        Canvas.DrawText(TimeLabel, false);
+    }
 
     Canvas.Font = Font469_12b; 
     Canvas.DrawColor = SetColor(255, 50, 50);
@@ -1300,18 +1348,16 @@ function DrawPerformanceChart(Canvas Canvas)
     if (HistoryCount < 2) return;
 
     // --- 6. RENDERING LINII  ---
-    MaxScoreScale = 300.0; 
-
     // red line
     
     Canvas.DrawColor = SetColor(255, 50, 50);
 
     //for (i = 0; i < HistoryCount - 1; i++)
-    for (i = 0; i < HistoryCount - 1 && i < 180; i++)
+    for (i = 0; i < HistoryCount - 1 && i < PERFORMANCE_CHART_SAMPLES - 1; i++)
     {
-        PointX1 = ChartX + (35 * ResScale) + (i * StepX);
+        PointX1 = ChartX + (35 * ResScale) + ((Float(ScoreHistoryTime[i]) / PERFORMANCE_CHART_DURATION) * (ChartW - (60 * ResScale)));
         PointY1 = (ChartY + ChartH - (25 * ResScale)) - ((Float(RedScoreHistory[i]) / MaxScoreScale) * (ChartH - (50 * ResScale)));
-        PointX2 = ChartX + (35 * ResScale) + ((i + 1) * StepX);
+        PointX2 = ChartX + (35 * ResScale) + ((Float(ScoreHistoryTime[i + 1]) / PERFORMANCE_CHART_DURATION) * (ChartW - (60 * ResScale)));
         PointY2 = (ChartY + ChartH - (25 * ResScale)) - ((Float(RedScoreHistory[i + 1]) / MaxScoreScale) * (ChartH - (50 * ResScale)));
         DrawLine(Canvas, PointX1, PointY1, PointX2, PointY2, Canvas.DrawColor);
     }
@@ -1321,11 +1367,11 @@ function DrawPerformanceChart(Canvas Canvas)
     Canvas.DrawColor = SetColor(0, 200, 255);
 
     //for (i = 0; i < HistoryCount - 1; i++)
-    for (i = 0; i < HistoryCount - 1 && i < 180; i++)
+    for (i = 0; i < HistoryCount - 1 && i < PERFORMANCE_CHART_SAMPLES - 1; i++)
     {
-        PointX1 = ChartX + (35 * ResScale) + (i * StepX);
+        PointX1 = ChartX + (35 * ResScale) + ((Float(ScoreHistoryTime[i]) / PERFORMANCE_CHART_DURATION) * (ChartW - (60 * ResScale)));
         PointY1 = (ChartY + ChartH - (25 * ResScale)) - ((Float(BlueScoreHistory[i]) / MaxScoreScale) * (ChartH - (50 * ResScale)));
-        PointX2 = ChartX + (35 * ResScale) + ((i + 1) * StepX);
+        PointX2 = ChartX + (35 * ResScale) + ((Float(ScoreHistoryTime[i + 1]) / PERFORMANCE_CHART_DURATION) * (ChartW - (60 * ResScale)));
         PointY2 = (ChartY + ChartH - (25 * ResScale)) - ((Float(BlueScoreHistory[i + 1]) / MaxScoreScale) * (ChartH - (50 * ResScale)));
         DrawLine(Canvas, PointX1, PointY1, PointX2, PointY2, Canvas.DrawColor);
     }
@@ -1470,6 +1516,48 @@ function string returnDeathMessage(Object Weapon)
 simulated function LocalizedMessage( class<LocalMessage> Message, optional int Switch, optional PlayerReplicationInfo RelatedPRI_1, optional PlayerReplicationInfo RelatedPRI_2, optional Object OptionalObject, optional String CriticalString )
 {
   local int i;
+  local SmarterDOMPRI DebugStats;
+  local string PRI1Info, PRI2Info;
+
+  if (Message != None
+      && (ClassIsChildOf(Message, class'DeathMessagePlus') || Message.Name == 'IGPlus_DeathMessagePlus'))
+  {
+    PRI1Info = "none";
+    PRI2Info = "none";
+
+    if (RelatedPRI_1 != None)
+    {
+      PRI1Info = RelatedPRI_1.PlayerName$" id="$RelatedPRI_1.PlayerID;
+      PRI1Info = PRI1Info$" suicides=unavailable";
+      foreach Level.AllActors(class'SmarterDOMPRI', DebugStats)
+      {
+        if (DebugStats.Owner == RelatedPRI_1)
+        {
+          PRI1Info = RelatedPRI_1.PlayerName$" id="$RelatedPRI_1.PlayerID$" suicides="$DebugStats.Suicides;
+          break;
+        }
+      }
+    }
+
+    if (RelatedPRI_2 != None)
+    {
+      PRI2Info = RelatedPRI_2.PlayerName$" id="$RelatedPRI_2.PlayerID;
+      PRI2Info = PRI2Info$" suicides=unavailable";
+      foreach Level.AllActors(class'SmarterDOMPRI', DebugStats)
+      {
+        if (DebugStats.Owner == RelatedPRI_2)
+        {
+          PRI2Info = RelatedPRI_2.PlayerName$" id="$RelatedPRI_2.PlayerID$" suicides="$DebugStats.Suicides;
+          break;
+        }
+      }
+    }
+
+    Log("OV4DOM DEBUG DEATH_EVENT switch="$Switch$" message="$Message.Name$" PRI1="$PRI1Info$" PRI2="$PRI2Info$" text="$Message.Static.GetString(Switch, RelatedPRI_1, RelatedPRI_2, OptionalObject));
+
+    if (Switch == 1 && RelatedPRI_1 != None && RelatedPRI_2 == None && OS != None)
+      OS.RecordSuicideMessage(RelatedPRI_1);
+  }
 
   // Block messages ControlPointMessage
     // Blocking "Control Point [Nook] now controlled by..."
@@ -1657,6 +1745,18 @@ simulated function Message( PlayerReplicationInfo PRI, coerce string Msg, name M
 {
   local int i;
   local Class<LocalMessage> MessageClass;
+
+  if (MsgType == 'DeathMessage'
+      && ((class'OverlaySettings'.default.MaleSuicide_DM != ""
+          && InStr(Msg, class'OverlaySettings'.default.MaleSuicide_DM) != -1)
+        || (class'OverlaySettings'.default.FemaleSuicide_DM != ""
+          && InStr(Msg, class'OverlaySettings'.default.FemaleSuicide_DM) != -1)))
+  {
+    if (PRI == None)
+      Log("OV4DOM DEBUG STRING_SUICIDE missing PRI text="$Msg);
+    else
+      Log("OV4DOM DEBUG STRING_SUICIDE player="$PRI.PlayerName$" PlayerID="$PRI.PlayerID$" text="$Msg);
+  }
 
   switch (MsgType)
   {
